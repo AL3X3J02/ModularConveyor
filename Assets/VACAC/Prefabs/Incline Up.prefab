@@ -115,7 +115,7 @@ Transform:
   m_GameObject: {fileID: 3044706330179112401}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: 0, y: 0.5015, z: -0.994}
+  m_LocalPosition: {x: 0, y: 0.402, z: -1.079}
   m_LocalScale: {x: 0.8798, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -264,6 +264,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Conveyor
   inPoint: {fileID: 8858124316605940859}
   outPoint: {fileID: 2187352441289664792}
+  beltWidth: 0.83
+  sideRails: []
 --- !u!65 &4735962621700913493
 BoxCollider:
   m_ObjectHideFlags: 0
@@ -589,7 +591,7 @@ Transform:
   m_GameObject: {fileID: 7525012929034256615}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: 0, y: -0.2373, z: 0.8951}
+  m_LocalPosition: {x: 0, y: -0.391, z: 0.944}
   m_LocalScale: {x: 0.8798, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []

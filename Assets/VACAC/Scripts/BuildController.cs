@@ -22,6 +22,12 @@ public class BuildController : MonoBehaviour
     [Tooltip("Placement grid in metres. 0 = no grid.")]
     public float gridSize = 0.25f;
 
+    [Tooltip("How close (metres) a conveyor end must be to an open end to snap onto it.")]
+    public float snapRadius = 1.5f;
+
+    [Tooltip("Gap (metres) between the end of one belt and the side of the belt it turns onto. Tweak it live in Play mode.")]
+    public float turnGap = 0.01f;
+
     [Tooltip("On-screen text that says what you're doing.")]
     public TMP_Text statusText;
 
@@ -30,12 +36,32 @@ public class BuildController : MonoBehaviour
 
     static readonly string[] CompassNames = { "North", "East", "South", "West" };
 
+
     enum Mode { Idle, Build, Delete }
     Mode mode = Mode.Idle;
 
-    GameObject ghost;   // the see-through preview that follows the mouse
-    int selected = -1;  // which prefab we're placing (-1 = none)
-    float yaw;          // rotation around the vertical axis, in degrees
+    GameObject ghost;        // the see-through preview that follows the mouse
+    int selected = -1;       // which prefab we're placing (-1 = none)
+    float yaw;               // the way products should flow, chosen with R, in degrees
+    Vector2 rightClickStart; // where the right button went down, to tell a click from a drag
+
+    // The ghost's In/Out markers measured from its root, and its belt width.
+    Vector3 ghostIn, ghostOut;
+    float ghostWidth;
+    bool ghostHasEnds;
+
+    // Turns "products flow North" into the rotation this prefab's root needs for that,
+    // so it works whichever way the model faces inside the prefab.
+    Quaternion ghostFix = Quaternion.identity;
+
+    // Result of the last snap search, used when placing.
+    Conveyor snapPartner;      // the conveyor we're joining (null = not snapped)
+    bool snapIsTurn;           // joined at 90° rather than end to end
+    bool snapPartnerReceives;  // true = products flow from the new piece into the partner
+
+    // What the status text currently shows, so we only rewrite it when something changes.
+    string shownSnapLabel = "";
+    float shownYaw = -1f;
 
     // The conveyor currently painted red, and its real materials so we can put them back.
     Conveyor hovered;
@@ -54,7 +80,12 @@ public class BuildController : MonoBehaviour
         for (int i = 0; i < conveyorPrefabs.Length && i < NumberKeys.Length; i++)
             if (kb[NumberKeys[i]].wasPressedThisFrame) Select(i);
         if (kb.xKey.wasPressedThisFrame) StartDeleting();
-        if (kb.escapeKey.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame) Stop();
+
+        // Right mouse: dragging orbits the camera, a quick click (no drag) stops building.
+        if (mouse.rightButton.wasPressedThisFrame) rightClickStart = mouse.position.ReadValue();
+        bool rightClick = mouse.rightButton.wasReleasedThisFrame &&
+                          (mouse.position.ReadValue() - rightClickStart).sqrMagnitude < 25f; // moved under 5 px
+        if (kb.escapeKey.wasPressedThisFrame || rightClick) Stop();
 
         Ray ray = cam.ScreenPointToRay(mouse.position.ReadValue());
         if (mode == Mode.Build) UpdateBuild(kb, mouse, ray);
@@ -65,19 +96,192 @@ public class BuildController : MonoBehaviour
 
     void UpdateBuild(Keyboard kb, Mouse mouse, Ray ray)
     {
-        if (kb.rKey.wasPressedThisFrame)
-        {
-            yaw = (yaw + 90f) % 360f;
-            UpdateStatus(); // show the new direction
-        }
+        if (kb.rKey.wasPressedThisFrame) yaw = (yaw + 90f) % 360f;
 
         if (!GroundPoint(ray, out Vector3 point)) return;
+
+        // Where the piece would go on its own: on the grid, with products flowing the way you chose with R.
         Vector3 position = SnapToGrid(point);
-        Quaternion rotation = Quaternion.Euler(0f, yaw, 0f);
+        Quaternion facing = Quaternion.Euler(0f, yaw, 0f);
+
+        // If one of its ends is near an open end, join that instead.
+        bool snapped = TrySnap(ray, position, facing, out Vector3 snapPosition, out Quaternion snapFacing);
+        if (snapped)
+        {
+            position = snapPosition;
+            facing = snapFacing;
+        }
+
+        // The rotation the root needs so that products flow along 'facing'.
+        Quaternion rotation = facing * ghostFix;
         ghost.transform.SetPositionAndRotation(position, rotation);
 
+        // Refresh the text only when something it shows has changed.
+        string snapLabel = !snapped ? "" : snapIsTurn ? "Snapped: turn" : "Snapped";
+        float facingYaw = facing.eulerAngles.y;
+        if (snapLabel != shownSnapLabel || !Mathf.Approximately(facingYaw, shownYaw))
+        {
+            shownSnapLabel = snapLabel;
+            shownYaw = facingYaw;
+            UpdateStatus();
+        }
+
         if (mouse.leftButton.wasPressedThisFrame)
-            Instantiate(conveyorPrefabs[selected], position, rotation);
+        {
+            GameObject placed = Instantiate(conveyorPrefabs[selected], position, rotation);
+            Physics.SyncTransforms(); // make its colliders visible to raycasts right away
+
+            // At a turn, open the side rail that faces the incoming belt.
+            if (snapped && snapIsTurn)
+            {
+                Conveyor placedConveyor = placed.GetComponent<Conveyor>();
+                if (snapPartnerReceives) OpenSideTowards(snapPartner, placedConveyor);
+                else OpenSideTowards(placedConveyor, snapPartner);
+            }
+        }
+    }
+
+    /// Looks for the nearest open end that one of the ghost's ends could join.
+    /// 'facing' is the way products flow, not the root's rotation.
+    bool TrySnap(Ray ray, Vector3 freePosition, Quaternion freeFacing, out Vector3 position, out Quaternion facing)
+    {
+        position = freePosition;
+        facing = freeFacing;
+        snapPartner = null;
+        if (!ghostHasEnds) return false;
+
+        Vector3 chosen = freeFacing * Vector3.forward; // the flow direction you picked with R
+
+        Quaternion freeRotation = freeFacing * ghostFix;
+        float bestDistance = snapRadius;
+
+        foreach (Conveyor other in Conveyor.All)
+        {
+            // Our start onto the end of their line.
+            if (other.IsOutOpen())
+            {
+                // Where our start would be if the mouse were pointing at the height of their end.
+                Vector3 freeIn = HeldAtHeight(ray, freeRotation, ghostIn, other.outPoint.position.y);
+                float d = Conveyor.FlatDistance(freeIn, other.outPoint.position);
+                if (d < bestDistance && JoinAfter(other, chosen, out Vector3 p, out Quaternion f, out bool turn))
+                {
+                    bestDistance = d;
+                    position = p;
+                    facing = f;
+                    snapPartner = other;
+                    snapIsTurn = turn;
+                    snapPartnerReceives = false;
+                }
+            }
+
+            // Our end onto the start of their line.
+            if (other.IsInOpen())
+            {
+                Vector3 freeOut = HeldAtHeight(ray, freeRotation, ghostOut, other.inPoint.position.y);
+                float d = Conveyor.FlatDistance(freeOut, other.inPoint.position);
+                if (d < bestDistance && JoinBefore(other, chosen, out Vector3 p, out Quaternion f, out bool turn))
+                {
+                    bestDistance = d;
+                    position = p;
+                    facing = f;
+                    snapPartner = other;
+                    snapIsTurn = turn;
+                    snapPartnerReceives = true;
+                }
+            }
+        }
+
+        if (snapPartner == null)
+     
+
+            // The snap formula already puts the new belt level with the one it joins,
+            // whether that's higher or lower than the floor.
+        
+        return false;
+        return true;
+    }
+
+    /// Where one of the ghost's ends would be if you held the ghost under the mouse
+    /// with that end raised to 'endHeight'. Raised ends are aimed at directly, not at the floor below them.
+    static Vector3 HeldAtHeight(Ray ray, Quaternion rotation, Vector3 localEnd, float endHeight)
+    {
+        Vector3 end = rotation * localEnd;
+        float rootHeight = endHeight - end.y;
+        Plane plane = new Plane(Vector3.up, new Vector3(0f, rootHeight, 0f));
+        if (!plane.Raycast(ray, out float distance)) return new Vector3(float.MaxValue, 0f, float.MaxValue);
+        return ray.GetPoint(distance) + end;
+    }
+
+    /// Places the ghost after 'upstream' (its products flow into us). False if we'd face back into the line.
+    bool JoinAfter(Conveyor upstream, Vector3 chosen, out Vector3 position, out Quaternion facing, out bool turn)
+    {
+        Vector3 end = upstream.outPoint.position;
+        Vector3 along = upstream.Flow;          // the way their products travel
+        float dot = Vector3.Dot(chosen, along); // 1 = same way, 0 = sideways, -1 = opposite
+
+        position = Vector3.zero;
+        facing = Quaternion.identity;
+        turn = false;
+        if (dot < -0.5f) return false;
+
+        turn = dot < 0.5f;
+        Vector3 dir = turn ? Conveyor.Flat(chosen) : along;
+        facing = Quaternion.LookRotation(dir);
+
+        // Straight: our start sits on their end.
+        // Turn: we run across the end of their belt, starting behind its far edge,
+        // so everything coming off their belt lands on ours.
+        Vector3 start = turn
+            ? end + along * (ghostWidth * 0.5f + turnGap) - dir * (upstream.beltWidth * 0.5f + turnGap)
+            : end;
+
+        position = start - (facing * ghostFix) * ghostIn;
+        return true;
+    }
+
+    /// Places the ghost before 'downstream' (our products flow into it). False if we'd face back into the line.
+    bool JoinBefore(Conveyor downstream, Vector3 chosen, out Vector3 position, out Quaternion facing, out bool turn)
+    {
+        Vector3 start = downstream.inPoint.position;
+        Vector3 along = downstream.Flow;
+        float dot = Vector3.Dot(chosen, along);
+
+        position = Vector3.zero;
+        facing = Quaternion.identity;
+        turn = false;
+        if (dot < -0.5f) return false;
+
+        turn = dot < 0.5f;
+        Vector3 dir = turn ? Conveyor.Flat(chosen) : along;
+        facing = Quaternion.LookRotation(dir);
+
+        // The same layout as JoinAfter, worked out from the other belt's point of view.
+        Vector3 end = turn
+            ? start - dir * (downstream.beltWidth * 0.5f + turnGap) + along * (ghostWidth * 0.5f + turnGap)
+            : start;
+
+        position = end - (facing * ghostFix) * ghostOut;
+        return true;
+    }
+
+    /// Switches off the receiving belt's side rail that faces the belt feeding it.
+    static void OpenSideTowards(Conveyor receiver, Conveyor feeder)
+    {
+        if (receiver == null || feeder == null || receiver.sideRails == null) return;
+
+        GameObject nearest = null;
+        float nearestDistance = float.MaxValue;
+        foreach (GameObject rail in receiver.sideRails)
+        {
+            if (rail == null) continue;
+            float d = Vector3.Distance(rail.transform.position, feeder.outPoint.position);
+            if (d < nearestDistance)
+            {
+                nearest = rail;
+                nearestDistance = d;
+            }
+        }
+        if (nearest != null) nearest.SetActive(false);
     }
 
     void Select(int index)
@@ -86,6 +290,23 @@ public class BuildController : MonoBehaviour
         selected = index;
         mode = Mode.Build;
         ghost = MakeGhost(conveyorPrefabs[index]);
+
+        // Remember where its ends are relative to its root (worked out once, used every frame).
+        Conveyor c = ghost.GetComponent<Conveyor>();
+        ghostHasEnds = c != null && c.inPoint != null && c.outPoint != null;
+        ghostFix = Quaternion.identity;
+        if (ghostHasEnds)
+        {
+            ghostIn = ghost.transform.InverseTransformPoint(c.inPoint.position);
+            ghostOut = ghost.transform.InverseTransformPoint(c.outPoint.position);
+            ghostWidth = c.beltWidth;
+
+            // Which way products flow inside the prefab, and the turn that undoes it.
+            Vector3 localFlow = Conveyor.Flat(ghostOut - ghostIn);
+            ghostFix = Quaternion.Inverse(Quaternion.LookRotation(localFlow));
+        }
+
+        shownYaw = -1f; // force a status refresh
         UpdateStatus();
     }
 
@@ -158,6 +379,7 @@ public class BuildController : MonoBehaviour
         if (ghost != null) Destroy(ghost);
         ghost = null;
         selected = -1;
+        snapPartner = null;
         mode = Mode.Idle;
         UpdateStatus();
     }
@@ -168,9 +390,10 @@ public class BuildController : MonoBehaviour
         switch (mode)
         {
             case Mode.Build:
+                string snap = shownSnapLabel == "" ? "" : $"   <color=#55FF77><b>{shownSnapLabel}</b></color>";
                 statusText.text =
-                    $"Placing: <b>{conveyorPrefabs[selected].name}</b>   Facing: <b>{Compass(yaw)} ({yaw:0}°)</b>\n" +
-                    "Click to place   R rotate   Esc stop";
+                    $"Placing: <b>{conveyorPrefabs[selected].name}</b>   Facing: <b>{Compass(shownYaw)} ({Mathf.Max(0f, shownYaw):0}°)</b>{snap}\n" +
+                    "Click to place   R rotate (sideways next to an end = turn)   Esc stop";
                 break;
             case Mode.Delete:
                 statusText.text = "<b><color=#FF5544>Delete mode</color></b>\nClick a conveyor to remove it   Esc stop";
@@ -182,7 +405,7 @@ public class BuildController : MonoBehaviour
     }
 
     // 0° = North (+Z), 90° = East (+X), and so on.
-    static string Compass(float degrees) => CompassNames[Mathf.RoundToInt(degrees / 90f) % 4];
+    static string Compass(float degrees) => CompassNames[Mathf.RoundToInt(Mathf.Max(0f, degrees) / 90f) % 4];
 
     GameObject MakeGhost(GameObject prefab)
     {
