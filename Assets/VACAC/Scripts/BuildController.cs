@@ -13,6 +13,9 @@ public class BuildController : MonoBehaviour
     [Tooltip("See-through material for the preview.")]
     public Material ghostMaterial;
 
+    [Tooltip("See-through material for the preview when it can't be placed (red).")]
+    public Material blockedMaterial;
+
     [Tooltip("Material shown on a conveyor you're about to delete.")]
     public Material deleteHighlightMaterial;
 
@@ -27,6 +30,9 @@ public class BuildController : MonoBehaviour
 
     [Tooltip("Gap (metres) between the end of one belt and the side of the belt it turns onto. Tweak it live in Play mode.")]
     public float turnGap = 0.01f;
+
+    [Tooltip("How much (metres) to shrink the overlap test on each side, so parts that only touch are allowed.")]
+    public float overlapTolerance = 0.05f;
 
     [Tooltip("On-screen text that says what you're doing.")]
     public TMP_Text statusText;
@@ -50,6 +56,14 @@ public class BuildController : MonoBehaviour
     float ghostWidth;
     bool ghostHasEnds;
 
+    // The ghost's trigger box (its whole volume), measured from its root, for the overlap test.
+    Vector3 ghostBoxCenter, ghostBoxSize;
+    bool ghostHasBox;
+
+    // The ghost's own renderers (not the arrow), and whether they're currently painted red.
+    Renderer[] ghostRenderers;
+    bool ghostShowsBlocked;
+
     // Turns "products flow North" into the rotation this prefab's root needs for that,
     // so it works whichever way the model faces inside the prefab.
     Quaternion ghostFix = Quaternion.identity;
@@ -61,6 +75,7 @@ public class BuildController : MonoBehaviour
 
     // What the status text currently shows, so we only rewrite it when something changes.
     string shownSnapLabel = "";
+    string shownProblem = "";
     float shownYaw = -1f;
 
     // The conveyor currently painted red, and its real materials so we can put them back.
@@ -116,19 +131,25 @@ public class BuildController : MonoBehaviour
         Quaternion rotation = facing * ghostFix;
         ghost.transform.SetPositionAndRotation(position, rotation);
 
+        // Can it go here? The conveyor we're snapping to is allowed to touch us.
+        string problem = FindProblem(position, rotation, snapped ? snapPartner : null);
+        SetGhostBlocked(problem != "");
+
         // Refresh the text only when something it shows has changed.
         string snapLabel = !snapped ? "" : snapIsTurn ? "Snapped: turn" : "Snapped";
         float facingYaw = facing.eulerAngles.y;
-        if (snapLabel != shownSnapLabel || !Mathf.Approximately(facingYaw, shownYaw))
+        if (snapLabel != shownSnapLabel || problem != shownProblem || !Mathf.Approximately(facingYaw, shownYaw))
         {
             shownSnapLabel = snapLabel;
+            shownProblem = problem;
             shownYaw = facingYaw;
             UpdateStatus();
         }
 
-        if (mouse.leftButton.wasPressedThisFrame)
+        if (mouse.leftButton.wasPressedThisFrame && problem == "")
         {
             GameObject placed = Instantiate(conveyorPrefabs[selected], position, rotation);
+            placed.name = conveyorPrefabs[selected].name; // "Flat Long" rather than "Flat Long(Clone)"
             Physics.SyncTransforms(); // make its colliders visible to raycasts right away
 
             // At a turn, open the side rail that faces the incoming belt.
@@ -139,6 +160,37 @@ public class BuildController : MonoBehaviour
                 else OpenSideTowards(placedConveyor, snapPartner);
             }
         }
+    }
+
+    /// Returns why the ghost can't go here, or "" if it can.
+    string FindProblem(Vector3 position, Quaternion rotation, Conveyor allowedToTouch)
+    {
+        if (!ghostHasBox) return "";
+
+        // The ghost's box, moved to where the ghost would go, shrunk a little so touching is fine.
+        Vector3 center = position + rotation * ghostBoxCenter;
+        Vector3 halfSize = ghostBoxSize * 0.5f - Vector3.one * overlapTolerance;
+        halfSize = Vector3.Max(halfSize, Vector3.one * 0.01f);
+
+        foreach (Collider hit in Physics.OverlapBox(center, halfSize, rotation))
+        {
+            // Only other conveyors count: not the floor, not products, not the piece we're joining.
+            Conveyor other = hit.GetComponentInParent<Conveyor>();
+            if (other == null || other == allowedToTouch) continue;
+            return "Overlaps " + other.name;
+        }
+        return "";
+    }
+
+    /// Paints the ghost red when it can't be placed and back to green when it can.
+    void SetGhostBlocked(bool blocked)
+    {
+        if (blocked == ghostShowsBlocked || ghostRenderers == null) return;
+        ghostShowsBlocked = blocked;
+
+        Material material = blocked && blockedMaterial != null ? blockedMaterial : ghostMaterial;
+        foreach (Renderer r in ghostRenderers)
+            r.sharedMaterials = FilledWith(material, r.sharedMaterials.Length);
     }
 
     /// Looks for the nearest open end that one of the ghost's ends could join.
@@ -191,13 +243,10 @@ public class BuildController : MonoBehaviour
             }
         }
 
-        if (snapPartner == null)
-     
+        if (snapPartner == null) return false;
 
-            // The snap formula already puts the new belt level with the one it joins,
-            // whether that's higher or lower than the floor.
-        
-        return false;
+        // The snap formula already puts the new belt level with the one it joins,
+        // whether that's higher or lower than the floor.
         return true;
     }
 
@@ -306,7 +355,17 @@ public class BuildController : MonoBehaviour
             ghostFix = Quaternion.Inverse(Quaternion.LookRotation(localFlow));
         }
 
+        // The trigger box on the root covers the whole conveyor: that's what we test for overlaps.
+        BoxCollider box = ghost.GetComponent<BoxCollider>();
+        ghostHasBox = box != null;
+        if (ghostHasBox)
+        {
+            ghostBoxCenter = box.center;
+            ghostBoxSize = box.size;
+        }
+
         shownYaw = -1f; // force a status refresh
+        shownProblem = "";
         UpdateStatus();
     }
 
@@ -378,6 +437,7 @@ public class BuildController : MonoBehaviour
         SetHovered(null); // never leave something red
         if (ghost != null) Destroy(ghost);
         ghost = null;
+        ghostRenderers = null;
         selected = -1;
         snapPartner = null;
         mode = Mode.Idle;
@@ -390,7 +450,9 @@ public class BuildController : MonoBehaviour
         switch (mode)
         {
             case Mode.Build:
-                string snap = shownSnapLabel == "" ? "" : $"   <color=#55FF77><b>{shownSnapLabel}</b></color>";
+                string snap = shownProblem != ""
+                    ? $"   <color=#FF5544><b>Can't place: {shownProblem}</b></color>"
+                    : shownSnapLabel == "" ? "" : $"   <color=#55FF77><b>{shownSnapLabel}</b></color>";
                 statusText.text =
                     $"Placing: <b>{conveyorPrefabs[selected].name}</b>   Facing: <b>{Compass(shownYaw)} ({Mathf.Max(0f, shownYaw):0}°)</b>{snap}\n" +
                     "Click to place   R rotate (sideways next to an end = turn)   Esc stop";
@@ -416,14 +478,16 @@ public class BuildController : MonoBehaviour
         foreach (Collider c in g.GetComponentsInChildren<Collider>()) c.enabled = false;
         foreach (MonoBehaviour b in g.GetComponentsInChildren<MonoBehaviour>()) b.enabled = false;
 
-        // Paint every part with the see-through material.
-        foreach (Renderer r in g.GetComponentsInChildren<Renderer>())
+        // Paint every part with the see-through material, and remember them for turning red later.
+        ghostRenderers = g.GetComponentsInChildren<Renderer>();
+        ghostShowsBlocked = false;
+        foreach (Renderer r in ghostRenderers)
         {
             r.sharedMaterials = FilledWith(ghostMaterial, r.sharedMaterials.Length);
             r.shadowCastingMode = ShadowCastingMode.Off;
         }
 
-        AddFlowArrow(g); // after painting, so the arrow keeps its own material
+        AddFlowArrow(g); // after collecting the renderers, so the arrow keeps its own colour
         return g;
     }
 

@@ -771,11 +771,13 @@ MonoBehaviour:
   - {fileID: 4983634417983809026, guid: ecaad33f8d4862d4c81281c1f31b97c4, type: 3}
   cam: {fileID: 330585545}
   ghostMaterial: {fileID: 2100000, guid: b7cc9a273e82fad4b830809c6d65f4f3, type: 2}
+  blockedMaterial: {fileID: 2100000, guid: 73186eff921588f4da7636f998289eea, type: 2}
   deleteHighlightMaterial: {fileID: 2100000, guid: 73186eff921588f4da7636f998289eea, type: 2}
   arrowMaterial: {fileID: 2100000, guid: 399abf885778291439135bac3ca67cc0, type: 2}
   gridSize: 0.25
   snapRadius: 1
   turnGap: 0.01
+  overlapTolerance: 0.05
   statusText: {fileID: 1183998669}
 --- !u!4 &1679471015
 Transform:
