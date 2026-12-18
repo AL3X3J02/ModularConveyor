@@ -97,7 +97,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 9c1956e279d9aa144a7ff2633f415727, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Product
-  floorTimeout: 2
+  kind: 1
+  restTimeout: 2
+  deliveredLifetime: 1.5
 --- !u!1 &7847147941515970926
 GameObject:
   m_ObjectHideFlags: 0

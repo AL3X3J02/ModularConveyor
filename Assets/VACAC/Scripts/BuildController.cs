@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -56,6 +57,7 @@ public class BuildController : MonoBehaviour
     Vector3 ghostIn, ghostOut;
     float ghostWidth;
     bool ghostHasEnds;
+    bool ghostIsBin;    // bins have no In/Out; they snap just past the open end of a line
 
     // The ghost's trigger box (its whole volume), measured from its root, for the overlap test.
     Vector3 ghostBoxCenter, ghostBoxSize;
@@ -71,6 +73,7 @@ public class BuildController : MonoBehaviour
 
     // Result of the last snap search, used when placing.
     Conveyor snapPartner;      // the conveyor we're joining (null = not snapped)
+    float snapEndHeight;       // height of the belt end we're joining (for the bin height check)
     bool snapIsTurn;           // joined at 90° rather than end to end
     bool snapPartnerReceives;  // true = products flow from the new piece into the partner
 
@@ -79,8 +82,8 @@ public class BuildController : MonoBehaviour
     string shownProblem = "";
     float shownYaw = -1f;
 
-    // The conveyor currently painted red, and its real materials so we can put them back.
-    Conveyor hovered;
+    // The object currently painted red, and its real materials so we can put them back.
+    Buildable hovered;
     Renderer[] hoveredRenderers;
     Material[][] hoveredOriginals;
 
@@ -175,6 +178,14 @@ public class BuildController : MonoBehaviour
     {
         if (!ghostHasBox) return "";
 
+        // A bin has to sit lower than the belt it catches from, or products would hit its wall.
+        if (ghostIsBin && allowedToTouch != null)
+        {
+            float binTop = ghostBoxCenter.y + ghostBoxSize.y * 0.5f;
+            if (binTop > snapEndHeight - 0.02f)
+                return "The bin is taller than the end of that belt";
+        }
+
         // The ghost's box, moved to where the ghost would go, shrunk a little so touching is fine.
         Vector3 center = position + rotation * ghostBoxCenter;
         Vector3 halfSize = ghostBoxSize * 0.5f - Vector3.one * overlapTolerance;
@@ -182,9 +193,10 @@ public class BuildController : MonoBehaviour
 
         foreach (Collider hit in Physics.OverlapBox(center, halfSize, rotation))
         {
-            // Only other conveyors count: not the floor, not products, not the piece we're joining.
-            Conveyor other = hit.GetComponentInParent<Conveyor>();
-            if (other == null || other == allowedToTouch) continue;
+            // Only things the player built count: not the floor, not products, not the piece we're joining.
+            Buildable other = hit.GetComponentInParent<Buildable>();
+            if (other == null) continue;
+            if (allowedToTouch != null && other.gameObject == allowedToTouch.gameObject) continue;
             return "Overlaps " + other.name;
         }
         return "";
@@ -208,6 +220,7 @@ public class BuildController : MonoBehaviour
         position = freePosition;
         facing = freeFacing;
         snapPartner = null;
+        if (ghostIsBin) return TrySnapBin(freePosition, out position, out facing);
         if (!ghostHasEnds) return false;
 
         Vector3 chosen = freeFacing * Vector3.forward; // the flow direction you picked with R
@@ -217,18 +230,19 @@ public class BuildController : MonoBehaviour
 
         foreach (Conveyor other in Conveyor.All)
         {
-            // Our start onto the end of their line.
-            if (other.IsOutOpen())
+            // Our start onto one of their open exits (the end of the line, or a sorter's side exit).
+            foreach (Exit exit in OpenExits(other))
             {
-                // Where our start would be if the mouse were pointing at the height of their end.
-                Vector3 freeIn = HeldAtHeight(ray, freeRotation, ghostIn, other.outPoint.position.y);
-                float d = Conveyor.FlatDistance(freeIn, other.outPoint.position);
-                if (d < bestDistance && JoinAfter(other, chosen, out Vector3 p, out Quaternion f, out bool turn))
+                // Where our start would be if the mouse were pointing at the height of their exit.
+                Vector3 freeIn = HeldAtHeight(ray, freeRotation, ghostIn, exit.point.y);
+                float d = Conveyor.FlatDistance(freeIn, exit.point);
+                if (d < bestDistance && JoinAfter(exit, chosen, out Vector3 p, out Quaternion f, out bool turn))
                 {
                     bestDistance = d;
                     position = p;
                     facing = f;
                     snapPartner = other;
+                    snapEndHeight = exit.point.y;
                     snapIsTurn = turn;
                     snapPartnerReceives = false;
                 }
@@ -245,6 +259,7 @@ public class BuildController : MonoBehaviour
                     position = p;
                     facing = f;
                     snapPartner = other;
+                    snapEndHeight = other.inPoint.position.y;
                     snapIsTurn = turn;
                     snapPartnerReceives = true;
                 }
@@ -258,6 +273,51 @@ public class BuildController : MonoBehaviour
         return true;
     }
 
+    /// A place where products leave a conveyor: where it is, which way they go, and how wide the stream is.
+    struct Exit
+    {
+        public Vector3 point;
+        public Vector3 along;
+        public float width;
+    }
+
+    /// Every open exit of a conveyor: the end of its belt, plus its side exit if it has one (the sorter).
+    static IEnumerable<Exit> OpenExits(Conveyor c)
+    {
+        if (c.IsOutOpen())
+            yield return new Exit { point = c.outPoint.position, along = c.Flow, width = c.beltWidth };
+        if (c.IsSideOutOpen())
+            yield return new Exit { point = c.sideOutPoint.position, along = c.SideFlow, width = c.beltWidth };
+    }
+
+    /// Bins: find the nearest open exit and sit the bin on the floor just past it.
+    bool TrySnapBin(Vector3 mousePoint, out Vector3 position, out Quaternion facing)
+    {
+        position = mousePoint;
+        facing = Quaternion.identity;
+        float bestDistance = snapRadius;
+
+        foreach (Conveyor other in Conveyor.All)
+            foreach (Exit exit in OpenExits(other))
+            {
+                float d = Conveyor.FlatDistance(mousePoint, exit.point);
+                if (d >= bestDistance) continue;
+
+                bestDistance = d;
+                snapPartner = other;
+                snapEndHeight = exit.point.y;
+                snapIsTurn = false;
+                snapPartnerReceives = false;
+
+                // Face the way products leave, with the bin's near wall just past the exit.
+                facing = Quaternion.LookRotation(exit.along);
+                Vector3 spot = exit.point + exit.along * (ghostBoxSize.z * 0.5f + 0.05f);
+                Vector3 boxOffset = facing * new Vector3(ghostBoxCenter.x, 0f, ghostBoxCenter.z);
+                position = new Vector3(spot.x - boxOffset.x, 0f, spot.z - boxOffset.z);
+            }
+        return snapPartner != null;
+    }
+
     /// Where one of the ghost's ends would be if you held the ghost under the mouse
     /// with that end raised to 'endHeight'. Raised ends are aimed at directly, not at the floor below them.
     static Vector3 HeldAtHeight(Ray ray, Quaternion rotation, Vector3 localEnd, float endHeight)
@@ -269,11 +329,11 @@ public class BuildController : MonoBehaviour
         return ray.GetPoint(distance) + end;
     }
 
-    /// Places the ghost after 'upstream' (its products flow into us). False if we'd face back into the line.
-    bool JoinAfter(Conveyor upstream, Vector3 chosen, out Vector3 position, out Quaternion facing, out bool turn)
+    /// Places the ghost after an exit (products leaving it flow into us). False if we'd face back into the line.
+    bool JoinAfter(Exit exit, Vector3 chosen, out Vector3 position, out Quaternion facing, out bool turn)
     {
-        Vector3 end = upstream.outPoint.position;
-        Vector3 along = upstream.Flow;          // the way their products travel
+        Vector3 end = exit.point;
+        Vector3 along = exit.along;             // the way their products travel
         float dot = Vector3.Dot(chosen, along); // 1 = same way, 0 = sideways, -1 = opposite
 
         position = Vector3.zero;
@@ -289,7 +349,7 @@ public class BuildController : MonoBehaviour
         // Turn: we run across the end of their belt, starting behind its far edge,
         // so everything coming off their belt lands on ours.
         Vector3 start = turn
-            ? end + along * (ghostWidth * 0.5f + turnGap) - dir * (upstream.beltWidth * 0.5f + turnGap)
+            ? end + along * (ghostWidth * 0.5f + turnGap) - dir * (exit.width * 0.5f + turnGap)
             : end;
 
         position = start - (facing * ghostFix) * ghostIn;
@@ -351,6 +411,7 @@ public class BuildController : MonoBehaviour
         // Remember where its ends are relative to its root (worked out once, used every frame).
         Conveyor c = ghost.GetComponent<Conveyor>();
         ghostHasEnds = c != null && c.inPoint != null && c.outPoint != null;
+        ghostIsBin = ghost.GetComponentInChildren<CollectionBin>(true) != null;
         ghostFix = Quaternion.identity;
         if (ghostHasEnds)
         {
@@ -381,7 +442,7 @@ public class BuildController : MonoBehaviour
 
     void UpdateDelete(Mouse mouse, Ray ray, bool overUI)
     {
-        Conveyor target = overUI ? null : ConveyorUnderMouse(ray);
+        Buildable target = overUI ? null : BuildableUnderMouse(ray);
         SetHovered(target);
 
         if (target != null && mouse.leftButton.wasPressedThisFrame)
@@ -401,25 +462,25 @@ public class BuildController : MonoBehaviour
     /// Turns the next conveyor 90° clockwise. Used by the R key and the toolbar button.
     public void Rotate() => yaw = (yaw + 90f) % 360f;
 
-    Conveyor ConveyorUnderMouse(Ray ray)
+    Buildable BuildableUnderMouse(Ray ray)
     {
-        // The ray may pass through products first, so check everything it hits and keep the nearest conveyor.
-        Conveyor closest = null;
+        // The ray may pass through products first, so check everything it hits and keep the nearest buildable.
+        Buildable closest = null;
         float closestDistance = float.MaxValue;
         foreach (RaycastHit hit in Physics.RaycastAll(ray, 500f))
         {
-            Conveyor conveyor = hit.collider.GetComponentInParent<Conveyor>();
-            if (conveyor != null && hit.distance < closestDistance)
+            Buildable buildable = hit.collider.GetComponentInParent<Buildable>();
+            if (buildable != null && hit.distance < closestDistance)
             {
-                closest = conveyor;
+                closest = buildable;
                 closestDistance = hit.distance;
             }
         }
         return closest;
     }
 
-    // Paints one conveyor red and restores the previous one.
-    void SetHovered(Conveyor target)
+    // Paints one object red and restores the previous one.
+    void SetHovered(Buildable target)
     {
         if (target == hovered) return;
 

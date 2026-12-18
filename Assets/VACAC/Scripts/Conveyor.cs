@@ -7,6 +7,9 @@ public class Conveyor : MonoBehaviour
     public Transform inPoint;
     public Transform outPoint;
 
+    [Tooltip("Optional: a second exit on the side of the belt (the sorter's). Its blue arrow must point out of the belt.")]
+    public Transform sideOutPoint;
+
     [Tooltip("Width of the belt in metres (the X size of the BeltSurface collider).")]
     public float beltWidth = 0.83f;
 
@@ -29,16 +32,23 @@ public class Conveyor : MonoBehaviour
     /// True if nothing sits just past the end of this conveyor.
     public bool IsOutOpen() => !ConveyorBelow(outPoint.position + Flow * ProbeDistance);
 
+    /// The way products leave through the side exit (the side marker's blue arrow, flattened).
+    public Vector3 SideFlow => Flat(sideOutPoint.forward);
+
+    /// True if this conveyor has a side exit and nothing sits just outside it.
+    public bool IsSideOutOpen() =>
+        sideOutPoint != null && !ConveyorBelow(sideOutPoint.position + SideFlow * ProbeDistance);
+
     /// True if nothing sits just before the start of this conveyor.
     public bool IsInOpen() => !ConveyorBelow(inPoint.position - Flow * ProbeDistance);
 
-    /// Looks straight down through a point for any part of another conveyor.
+    /// Looks straight down through a point for anything else the player built (a conveyor or a bin).
     bool ConveyorBelow(Vector3 point)
     {
         foreach (RaycastHit hit in Physics.RaycastAll(point + Vector3.up, Vector3.down, 3f))
         {
-            Conveyor other = hit.collider.GetComponentInParent<Conveyor>();
-            if (other != null && other != this) return true;
+            Buildable other = hit.collider.GetComponentInParent<Buildable>();
+            if (other != null && other.gameObject != gameObject) return true;
         }
         return false;
     }

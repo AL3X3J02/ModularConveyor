@@ -224,6 +224,7 @@ GameObject:
   - component: {fileID: 8860937514103185950}
   - component: {fileID: 4360092700888375944}
   - component: {fileID: 4735962621700913493}
+  - component: {fileID: 7757129732792248943}
   m_Layer: 0
   m_Name: Incline Up
   m_TagString: Untagged
@@ -287,6 +288,18 @@ BoxCollider:
   serializedVersion: 3
   m_Size: {x: 1.0234861, y: 1.3066696, z: 2.103753}
   m_Center: {x: 0.011743069, y: -0.15820152, z: -0.09084988}
+--- !u!114 &7757129732792248943
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4983634417983809026}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a93621370f75c114db0299da9f08304b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Buildable
 --- !u!1 &5090149054230565853
 GameObject:
   m_ObjectHideFlags: 0

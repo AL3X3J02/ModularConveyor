@@ -14,6 +14,12 @@ public class Product : MonoBehaviour
     public static int Delivered;
     public static int Dropped;
 
+    /// What kind of product this is. The sorter reads it.
+    public enum Kind { Box, Can }
+
+    [Tooltip("What this product is. The sorter uses it to decide where it goes.")]
+    public Kind kind;
+
     [Tooltip("Seconds a product may sit still off the belts before it counts as dropped and disappears.")]
     public float restTimeout = 2f;
 
@@ -65,14 +71,10 @@ public class Product : MonoBehaviour
             return;
         }
 
-        // The clock runs whenever the product is off the belts:
-        // at full speed when it's lying still, at half speed while it's still rolling or sliding.
-        // So a resting product goes after 2 s, and a rolling can after 4 s.
-        // Products queuing on a belt are touching it, so their clock stays at zero.
+        // Not on a belt and not moving: on the floor, or stuck on top of other products.
+        // (Products queuing on a belt are touching it, so they never count.)
         bool still = body.linearVelocity.sqrMagnitude < 0.01f;
-        if (touchingBelt) restTime = 0f;
-        else restTime += Time.deltaTime * (still ? 1f : 0.5f);
-
+        restTime = !touchingBelt && still ? restTime + Time.deltaTime : 0f;
         if (restTime > restTimeout) Drop();
     }
 

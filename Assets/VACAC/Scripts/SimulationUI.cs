@@ -128,7 +128,8 @@ public class SimulationUI : MonoBehaviour
             "<b>PRODUCTS</b>\n" +
             $"On the line   {Product.All.Count}\n" +
             $"Spawned       {Product.Spawned}\n" +
-            $"Dropped       {Product.Dropped}\n" +
+            $"Delivered     <color=#55FF77>{Product.Delivered}</color>\n" +
+            $"Dropped       <color=#FF7766>{Product.Dropped}</color>\n" +
             $"Conveyors     {Conveyor.All.Count}" +
             (paused ? "\n<color=#FF9E26><b>PAUSED</b></color>" : "");
     }

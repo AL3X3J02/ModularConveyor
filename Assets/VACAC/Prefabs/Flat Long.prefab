@@ -439,6 +439,7 @@ GameObject:
   - component: {fileID: 1305839625567711513}
   - component: {fileID: 80615458933315761}
   - component: {fileID: 2788827278382382449}
+  - component: {fileID: 7600054180212140141}
   m_Layer: 0
   m_Name: Flat Long
   m_TagString: Untagged
@@ -479,6 +480,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Conveyor
   inPoint: {fileID: 666261686799204328}
   outPoint: {fileID: 8815791552760443732}
+  beltWidth: 0.83
+  sideRails: []
 --- !u!65 &2788827278382382449
 BoxCollider:
   m_ObjectHideFlags: 0
@@ -500,6 +503,18 @@ BoxCollider:
   serializedVersion: 3
   m_Size: {x: 1.0095134, y: 0.61528605, z: 2.2458057}
   m_Center: {x: 0.004756689, y: -0.19235697, z: -0.086345196}
+--- !u!114 &7600054180212140141
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6892041833462784759}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a93621370f75c114db0299da9f08304b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Buildable
 --- !u!1 &7534855440020669003
 GameObject:
   m_ObjectHideFlags: 0
