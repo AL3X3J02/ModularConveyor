@@ -1,5 +1,6 @@
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.Rendering;
 
@@ -83,6 +84,10 @@ public class BuildController : MonoBehaviour
     Renderer[] hoveredRenderers;
     Material[][] hoveredOriginals;
 
+    /// For the UI: which conveyor is being placed (-1 = none), and whether delete mode is on.
+    public int SelectedIndex => selected;
+    public bool IsDeleting => mode == Mode.Delete;
+
     void Start() => UpdateStatus();
 
     void Update()
@@ -102,16 +107,19 @@ public class BuildController : MonoBehaviour
                           (mouse.position.ReadValue() - rightClickStart).sqrMagnitude < 25f; // moved under 5 px
         if (kb.escapeKey.wasPressedThisFrame || rightClick) Stop();
 
+        // Clicks on buttons and sliders belong to the UI, not to the world behind them.
+        bool overUI = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
+
         Ray ray = cam.ScreenPointToRay(mouse.position.ReadValue());
-        if (mode == Mode.Build) UpdateBuild(kb, mouse, ray);
-        else if (mode == Mode.Delete) UpdateDelete(mouse, ray);
+        if (mode == Mode.Build) UpdateBuild(kb, mouse, ray, overUI);
+        else if (mode == Mode.Delete) UpdateDelete(mouse, ray, overUI);
     }
 
     // ------------------------------------------------------------ build mode
 
-    void UpdateBuild(Keyboard kb, Mouse mouse, Ray ray)
+    void UpdateBuild(Keyboard kb, Mouse mouse, Ray ray, bool overUI)
     {
-        if (kb.rKey.wasPressedThisFrame) yaw = (yaw + 90f) % 360f;
+        if (kb.rKey.wasPressedThisFrame) Rotate();
 
         if (!GroundPoint(ray, out Vector3 point)) return;
 
@@ -146,7 +154,7 @@ public class BuildController : MonoBehaviour
             UpdateStatus();
         }
 
-        if (mouse.leftButton.wasPressedThisFrame && problem == "")
+        if (mouse.leftButton.wasPressedThisFrame && problem == "" && !overUI)
         {
             GameObject placed = Instantiate(conveyorPrefabs[selected], position, rotation);
             placed.name = conveyorPrefabs[selected].name; // "Flat Long" rather than "Flat Long(Clone)"
@@ -333,7 +341,7 @@ public class BuildController : MonoBehaviour
         if (nearest != null) nearest.SetActive(false);
     }
 
-    void Select(int index)
+    public void Select(int index)
     {
         Stop();
         selected = index;
@@ -371,9 +379,9 @@ public class BuildController : MonoBehaviour
 
     // ------------------------------------------------------------ delete mode
 
-    void UpdateDelete(Mouse mouse, Ray ray)
+    void UpdateDelete(Mouse mouse, Ray ray, bool overUI)
     {
-        Conveyor target = ConveyorUnderMouse(ray);
+        Conveyor target = overUI ? null : ConveyorUnderMouse(ray);
         SetHovered(target);
 
         if (target != null && mouse.leftButton.wasPressedThisFrame)
@@ -383,12 +391,15 @@ public class BuildController : MonoBehaviour
         }
     }
 
-    void StartDeleting()
+    public void StartDeleting()
     {
         Stop();
         mode = Mode.Delete;
         UpdateStatus();
     }
+
+    /// Turns the next conveyor 90° clockwise. Used by the R key and the toolbar button.
+    public void Rotate() => yaw = (yaw + 90f) % 360f;
 
     Conveyor ConveyorUnderMouse(Ray ray)
     {
@@ -432,7 +443,7 @@ public class BuildController : MonoBehaviour
 
     // ------------------------------------------------------------ shared
 
-    void Stop()
+    public void Stop()
     {
         SetHovered(null); // never leave something red
         if (ghost != null) Destroy(ghost);
