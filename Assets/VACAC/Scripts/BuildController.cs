@@ -59,6 +59,9 @@ public class BuildController : MonoBehaviour
     bool ghostHasEnds;
     bool ghostIsBin;    // bins have no In/Out; they snap just past the open end of a line
 
+    // How far below its root the ghost reaches (its feet), so free placement can stand it on the floor.
+    float ghostFloorOffset;
+
     // Feeders hang over the start of a line. We need to know where the ghost's spawn point is.
     Feeder ghostFeeder;
     Vector3 ghostSpawnLocal;
@@ -146,6 +149,10 @@ public class BuildController : MonoBehaviour
         {
             position = snapPosition;
             facing = snapFacing;
+        }
+        else
+        {
+            position.y = ghostFloorOffset; // stand its lowest point (the feet) on the floor
         }
 
         // The rotation the root needs so that products flow along 'facing'.
@@ -478,6 +485,13 @@ public class BuildController : MonoBehaviour
         Conveyor c = ghost.GetComponent<Conveyor>();
         ghostHasEnds = c != null && c.inPoint != null && c.outPoint != null;
         ghostIsBin = ghost.GetComponentInChildren<CollectionBin>(true) != null;
+
+        // Measure how far the model reaches below its root. Prefabs whose root sits at belt height
+        // would otherwise be placed with their legs underground.
+        float lowest = float.MaxValue;
+        foreach (Renderer r in ghost.GetComponentsInChildren<Renderer>())
+            if (!(r is LineRenderer)) lowest = Mathf.Min(lowest, r.bounds.min.y); // skip the flow arrow
+        ghostFloorOffset = lowest < float.MaxValue ? ghost.transform.position.y - lowest : 0f;
         ghostFeeder = ghost.GetComponentInChildren<Feeder>(true);
         if (ghostFeeder != null && ghostFeeder.spawnPoint != null)
             ghostSpawnLocal = ghost.transform.InverseTransformPoint(ghostFeeder.spawnPoint.position);
