@@ -625,37 +625,6 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
---- !u!1 &276235959
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 276235960}
-  m_Layer: 0
-  m_Name: SpawnPoint
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!4 &276235960
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 276235959}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 1722537097}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &330585543
 GameObject:
   m_ObjectHideFlags: 0
@@ -1824,6 +1793,7 @@ GameObject:
   m_Component:
   - component: {fileID: 1679471015}
   - component: {fileID: 1679471014}
+  - component: {fileID: 1679471016}
   m_Layer: 0
   m_Name: BuildSystem
   m_TagString: Untagged
@@ -1851,6 +1821,7 @@ MonoBehaviour:
   - {fileID: 3138023890529656589, guid: 14e82506bd7388d41a6be8c79d5dc75c, type: 3}
   - {fileID: 6892041833462784759, guid: c52656d729dcb3943bb1f23d1208d50d, type: 3}
   - {fileID: 6892041833462784759, guid: 243cc3da1ca96a441aa79c344314ce0d, type: 3}
+  - {fileID: 3747301931472823040, guid: cc924323f1f6ede469b821b957b6eb16, type: 3}
   cam: {fileID: 330585545}
   ghostMaterial: {fileID: 2100000, guid: b7cc9a273e82fad4b830809c6d65f4f3, type: 2}
   blockedMaterial: {fileID: 2100000, guid: 73186eff921588f4da7636f998289eea, type: 2}
@@ -1861,6 +1832,8 @@ MonoBehaviour:
   turnGap: 0.01
   overlapTolerance: 0.05
   statusText: {fileID: 1183998669}
+  feederDropDistance: 0.4
+  feederDropHeight: 0.35
 --- !u!4 &1679471015
 Transform:
   m_ObjectHideFlags: 0
@@ -1876,57 +1849,23 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!1 &1722537095
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 1722537097}
-  - component: {fileID: 1722537096}
-  m_Layer: 0
-  m_Name: Feeder
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!114 &1722537096
+--- !u!114 &1679471016
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1722537095}
+  m_GameObject: {fileID: 1679471013}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 9ffb6a52ec6ba7f4b8a78da12991eb5e, type: 3}
+  m_Script: {fileID: 11500000, guid: 4799bcd96601e8a41bcaff5822e15bc6, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::Feeder
-  products:
-  - {fileID: 7113377002934827092, guid: 46fd412b38ccff940b9d57510e0cde30, type: 3}
-  - {fileID: 109814842741133439, guid: 68b1970be59746947a769658596c1fb0, type: 3}
-  interval: 2
-  spawnPoint: {fileID: 276235960}
-  clearRadius: 0.3
---- !u!4 &1722537097
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1722537095}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -0.399, y: 0.953, z: -0.934}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children:
-  - {fileID: 276235960}
-  m_Father: {fileID: 0}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+  m_EditorClassIdentifier: Assembly-CSharp::LayoutSaver
+  build: {fileID: 1679471014}
+  orbitCamera: {fileID: 330585548}
+  loadOnStart: 1
+  saveOnQuit: 1
+  fileName: layout.json
 --- !u!1 &1773965791
 GameObject:
   m_ObjectHideFlags: 0
@@ -1957,6 +1896,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::SimulationUI
   build: {fileID: 1679471014}
+  saver: {fileID: 1679471016}
   toolbar: {fileID: 385727032}
   toolButtonPrefab: {fileID: 3926523230210659982, guid: e5b226d1f3e4dcf4a848e51dad274b50, type: 3}
   normalColor: {r: 0.22, g: 0.24, b: 0.29, a: 1}
@@ -2617,7 +2557,6 @@ SceneRoots:
   - {fileID: 3426742696954221788}
   - {fileID: 8226479892529185072}
   - {fileID: 1889551548}
-  - {fileID: 1722537097}
   - {fileID: 1679471015}
   - {fileID: 1963419563}
   - {fileID: 249504446}

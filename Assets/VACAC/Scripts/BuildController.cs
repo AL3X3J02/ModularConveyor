@@ -59,6 +59,16 @@ public class BuildController : MonoBehaviour
     bool ghostHasEnds;
     bool ghostIsBin;    // bins have no In/Out; they snap just past the open end of a line
 
+    // Feeders hang over the start of a line. We need to know where the ghost's spawn point is.
+    Feeder ghostFeeder;
+    Vector3 ghostSpawnLocal;
+
+    [Header("Feeders")]
+    [Tooltip("How far along the belt from its start the feeder drops products, in metres.")]
+    public float feederDropDistance = 0.4f;
+    [Tooltip("How high above the belt the feeder's spawn point sits, in metres.")]
+    public float feederDropHeight = 0.35f;
+
     // The ghost's trigger box (its whole volume), measured from its root, for the overlap test.
     Vector3 ghostBoxCenter, ghostBoxSize;
     bool ghostHasBox;
@@ -176,6 +186,10 @@ public class BuildController : MonoBehaviour
     /// Returns why the ghost can't go here, or "" if it can.
     string FindProblem(Vector3 position, Quaternion rotation, Conveyor allowedToTouch)
     {
+        // A feeder only makes sense hanging over the start of a line.
+        if (ghostFeeder != null && allowedToTouch == null)
+            return "Move it over the start of a line (a free In)";
+
         if (!ghostHasBox) return "";
 
         // A bin has to sit lower than the belt it catches from, or products would hit its wall.
@@ -221,6 +235,7 @@ public class BuildController : MonoBehaviour
         facing = freeFacing;
         snapPartner = null;
         if (ghostIsBin) return TrySnapBin(freePosition, out position, out facing);
+        if (ghostFeeder != null) return TrySnapFeeder(ray, out position, out facing);
         if (!ghostHasEnds) return false;
 
         Vector3 chosen = freeFacing * Vector3.forward; // the flow direction you picked with R
@@ -271,6 +286,57 @@ public class BuildController : MonoBehaviour
         // The snap formula already puts the new belt level with the one it joins,
         // whether that's higher or lower than the floor.
         return true;
+    }
+
+    /// Feeders: hang the ghost over the nearest free start of a line, so its spawn point
+    /// is a little way along the belt and a little above it.
+    bool TrySnapFeeder(Ray ray, out Vector3 position, out Quaternion facing)
+    {
+        position = Vector3.zero;
+        facing = Quaternion.identity;
+        float bestDistance = snapRadius;
+
+        foreach (Conveyor other in Conveyor.All)
+        {
+            if (!other.IsInOpen()) continue;
+
+            // Where products should drop: along the belt from its start, following its slope on inclines.
+            Vector3 start = other.inPoint.position;
+            float run = Conveyor.FlatDistance(start, other.outPoint.position);
+            float slope = run > 0.01f ? (other.outPoint.position.y - start.y) / run : 0f;
+            Vector3 drop = start + other.Flow * feederDropDistance
+                         + Vector3.up * (slope * feederDropDistance + feederDropHeight);
+
+            if (FeederNear(drop)) continue; // this line already has one
+
+            // Compare with where the mouse points at that height.
+            Plane plane = new Plane(Vector3.up, drop);
+            if (!plane.Raycast(ray, out float distanceAlongRay)) continue;
+            float d = Conveyor.FlatDistance(ray.GetPoint(distanceAlongRay), drop);
+            if (d >= bestDistance) continue;
+
+            bestDistance = d;
+            snapPartner = other;
+            snapEndHeight = start.y;
+            snapIsTurn = false;
+            snapPartnerReceives = true;
+
+            // Face along the belt, and put the root wherever it must be for the spawn point to land on 'drop'.
+            facing = Quaternion.LookRotation(other.Flow);
+            position = drop - facing * ghostSpawnLocal;
+        }
+        return snapPartner != null;
+    }
+
+    /// True if a placed feeder already drops products near this point.
+    bool FeederNear(Vector3 point)
+    {
+        foreach (Feeder feeder in FindObjectsByType<Feeder>(FindObjectsSortMode.None))
+        {
+            if (!feeder.enabled || feeder == ghostFeeder || feeder.spawnPoint == null) continue; // skip the ghost
+            if (Conveyor.FlatDistance(feeder.spawnPoint.position, point) < 0.3f) return true;
+        }
+        return false;
     }
 
     /// A place where products leave a conveyor: where it is, which way they go, and how wide the stream is.
@@ -412,6 +478,11 @@ public class BuildController : MonoBehaviour
         Conveyor c = ghost.GetComponent<Conveyor>();
         ghostHasEnds = c != null && c.inPoint != null && c.outPoint != null;
         ghostIsBin = ghost.GetComponentInChildren<CollectionBin>(true) != null;
+        ghostFeeder = ghost.GetComponentInChildren<Feeder>(true);
+        if (ghostFeeder != null && ghostFeeder.spawnPoint != null)
+            ghostSpawnLocal = ghost.transform.InverseTransformPoint(ghostFeeder.spawnPoint.position);
+        else
+            ghostFeeder = null;
         ghostFix = Quaternion.identity;
         if (ghostHasEnds)
         {

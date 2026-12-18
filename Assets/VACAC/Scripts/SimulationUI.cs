@@ -11,6 +11,9 @@ public class SimulationUI : MonoBehaviour
 {
     public BuildController build;
 
+    [Tooltip("Optional: adds Save, Load and Clear buttons and shows their messages.")]
+    public LayoutSaver saver;
+
     [Header("Toolbar")]
     [Tooltip("The panel with the Horizontal Layout Group. Buttons are created inside it.")]
     public Transform toolbar;
@@ -47,6 +50,13 @@ public class SimulationUI : MonoBehaviour
         }
         AddToolButton("Rotate\n<size=70%>R</size>", build.Rotate);
         deleteButton = AddToolButton("Delete\n<size=70%>X</size>", build.StartDeleting);
+
+        if (saver != null)
+        {
+            AddToolButton("Save\n<size=70%>F5</size>", saver.Save);
+            AddToolButton("Load\n<size=70%>F9</size>", saver.Load);
+            AddToolButton("Clear", saver.Clear);
+        }
 
         pauseButton.onClick.AddListener(TogglePause);
 
@@ -131,6 +141,8 @@ public class SimulationUI : MonoBehaviour
             $"Delivered     <color=#55FF77>{Product.Delivered}</color>\n" +
             $"Dropped       <color=#FF7766>{Product.Dropped}</color>\n" +
             $"Conveyors     {Conveyor.All.Count}" +
+            (saver != null && Time.unscaledTime - saver.MessageTime < 3f
+                ? $"\n<color=#7FD4FF>{saver.Message}</color>" : "") +
             (paused ? "\n<color=#FF9E26><b>PAUSED</b></color>" : "");
     }
 }
